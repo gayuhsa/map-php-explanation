@@ -92,12 +92,7 @@ $page = trim($page, "/");
 
 try {
     $front_controller = new FrontController();
-
-    if (isset($_SESSION["user_id"])) {
-        $front_controller->switchPage($page);
-    } else {
-        $front_controller->switchPage("signup");
-    }
+    $front_controller->switchPage($page);
 } catch (Exception $exception) {
     echo "Something went wrong.";
 }
@@ -119,7 +114,7 @@ Kemudian terdapat fungsi `logout()` yang digunakan untuk membersihkan variabel _
 
 class AuthController {
     public function login() {
-        if ($_SERVER["REQUEST_METHOD"] === "POST") {
+        if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["login_email"])) {
             $email = filter_var(trim($_POST["email_input"], FILTER_SANITIZE_EMAIL));
             $password = $_POST["password_input"] ?? "";
 
@@ -134,7 +129,7 @@ class AuthController {
 
             if ($user && password_verify($password, $user["password"])) {
                 $_SESSION["user_id"] = $user["id"];
-                header("Location: budget-account");
+                header("Location: " . DEFAULT_PAGE);
                 exit;
             } else {
                 include_once VIEWS_PATH . "auth/login.php";
@@ -193,7 +188,8 @@ class AuthController {
 
                 $_SESSION["user_id"] = $db->getConnection()->lastInsertId();
 
-                include_once VIEWS_PATH . "auth/signup.php";
+                header("Location: " . DEFAULT_PAGE);
+                exit;
             } catch (PDOException $exception) {
                 die("Database Connection Error: "  . $exception->getMessage());
             }
@@ -222,7 +218,14 @@ class AuthController {
 <?php
 
 class FrontController {
+    private $publicPages = ["login", "signup"];
+
     public function switchPage(string $page) {
+        if (!isset($_SESSION["user_id"]) && !in_array($page, $this->publicPages)) {
+            header("Location: login"); 
+            exit();
+        }
+
         switch ($page) {
             case "login":
                 $controller = new AuthController();
@@ -231,6 +234,10 @@ class FrontController {
             case "signup":
                 $controller = new AuthController();
                 $controller->signup();
+                break;
+            case "logout":
+                $controller = new AuthController();
+                $controller->logout();
                 break;
             case "budget-account":
                 include_once VIEWS_PATH . "budget-account/budget-account.php";
