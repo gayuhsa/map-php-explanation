@@ -6,16 +6,21 @@ Arsitektur MVC membagi aplikasi menjadi 3 komponen, _Model_ yang berperan dalam 
 
 Pada aplikasi web MAP, direktori server tersusun seperti pada diagram di bawah. Setiap controller, model, dan view memiliki direktori masing-masing. Selain itu juga terdapat direktori `core` yang berisi variabel konfigurasi server dan singleton `Database`.
 
-Untuk mencegah DRY (_Don't Repeat Yourself_), telah disediakan kerangka halaman (`skeleton`) yang berisi sidebar, _styling_ CSS utama, dan _container_ untuk menampung fitur-fitur utama pada halaman. Berikut ini adalah contoh halaman kosong yang menggunakan `skeleton` yang telah disediakan:
+Untuk mencegah DRY (_Don't Repeat Yourself_) dan menjaga konsistensi UI, telah disediakan kerangka halaman (`skeleton`) yang berisi sidebar, _styling_ CSS utama, dan `container` untuk menampung fitur-fitur utama pada halaman. Untuk menggunakan _skeleton_ ini, isi `container` harus dibuat dalam _file script_ PHP terpisah, `FrontController` kemudian secara otomatis akan membungkus isi _container_ dengan meng`include_once` _file script_ PHP tersebut. Berikut ini adalah potongan _script_ dari halaman `skeleton` dimana _file script_ PHP akan dimasukkan ke dalam `container`:
 ```php
-<?php require_once SKELETON_PATH . "skeleton-top.php"; ?>
+</div>
 
-<!--
-Semua elemen HTML yang terletak antara skeleton-top dan
-skeleton-bottom akan masuk ke container utama.
--->
+<div class="container no-transition">
+    <?php
+    if (isset($page_content) && file_exists($page_content)) {
+        include_once $page_content;
+    } else {
+        echo "<h1>Error: Page not found.</h1>";
+    }
+    ?>
+</div>
 
-<?php require_once SKELETON_PATH . "skeleton-bottom.php"; ?>
+<script src="<?php echo SKELETON_PATH; ?>skeleton.js"></script>
 ```
 
 Struktur direktori server:
@@ -68,7 +73,7 @@ File `index.php` berperan sebagai _Front Controller_, yaitu satu-satunya pintu m
 2. Server menginisialisasi konfigurasi (file `config.php`), singleton database (file `Database.php`), dan semua _Controller_ yang ada. Saat ini hanya ada 2 _Controller_, yaitu `FrontController` yang digunakan untuk menghandle perpindahan halaman dan `AuthController` yang digunakan untuk menghandle autentikasi _user_, seperti _login_, _signup_, atau _logout_.
 3. Server kemudian melakukan normalisasi direktori _script_ `index.php` dengan mengganti delimiter yang berupa _backslash_ (\\) jika server dijalankan pada Windows menjadi _slash_ (/) agar menjadi sama baik jika server dijalankan pada Linux, macOS, atau Windows.
 4. Server kemudian melakukan _parsing_ pada URI yang dikirimkan user pada _address bar browser_ (`REQUEST_URI`). URI tersebut hanya diambil bagian pathnya saja (`PHP_URL_PATH`) untuk mengambil nama halaman yang diinginkan _user_. Misalnya _user_ ingin membuka halaman signup, maka _user_ menginput `https://url.com/signup` pada _address bar browser_, kemudian server hanya mengambil bagian `/signup`nya pada URI saja. Setelah _path_ diambil, _path_ tersebut kemudian dibersihkan lagi dengan menghapus direktori _script_ agar benar-benar hanya terambil bagian `/signup`nya saja, pembersihan ini diperlukan karena aplikasi web ini dikembangkan dalam _container_ Podman sehingga URL server menjadi `http://localhost:port/www/signup`, tanpa tahap ini, bagian `/www` akan ikut terambil karena masih termasuk _path_. Selain alasan pengembangan, tahap pembersihan ini juga dapat berguna untuk membuat server menjadi _portable_ dan menjaga URL tetap bersih meski direktori server berada di dalam direktori lain (_nested_).
-5. Tahap terakhir, server membuat objek `FrontController` dan mengecek apakah _user_ telah login atau belum menggunakan _session variable_. Jika _user_ telah login, gunakan `FrontController` untuk mengarahkan _user_ ke halaman yang diinginkan, tetapi jika belum login, arahkan _user_ ke halaman `signup`.
+5. Tahap terakhir, server membuat objek `FrontController` dan mengecek apakah _user_ telah login atau belum menggunakan _session variable_. Jika _user_ telah login, gunakan `FrontController` untuk mengarahkan _user_ ke halaman yang diinginkan dan cegah _user_ tersebut agar tidak dapat mengunjungi halaman registrasi, tetapi jika belum login dan ingin mengunjungi halaman yang memerlukan _session_, arahkan _user_ ke halaman `signup`.
 
 ```php
 <?php
@@ -92,7 +97,12 @@ $page = trim($page, "/");
 
 try {
     $front_controller = new FrontController();
-    $front_controller->switchPage($page);
+
+    if (isset($_SESSION["user_id"]) && ($page === "login" || $page === "signup")) {
+        header("Location: " . DEFAULT_PAGE);
+    } else {
+        $front_controller->switchPage($page);
+    }
 } catch (Exception $exception) {
     echo "Something went wrong.";
 }
@@ -212,7 +222,11 @@ class AuthController {
 ```
 
 ## FrontController
-`FrontController` adalah sebuah _class_ yang berperan sebagai _middleman_ yang menentukan apa yang harus dilakukan pada halaman yang dikunjungi _user_. Misalnya pada halaman `signup`, jika fungsi `switchPage()` dipanggil, maka akan masuk ke `case` kedua yang akan membuat objek `AuthController` dan memanggil fungsi untuk menjalankan fungsi untuk melakukan signup. Jika _user_ mengunjungi halaman yang tidak valid, maka akan masuk ke `case` `default` yang akan meng`echo` error 404.
+`FrontController` adalah sebuah _class_ yang berperan sebagai _middleman_ yang menentukan apa yang harus dilakukan pada halaman yang dikunjungi _user_. Misalnya pada halaman `signup`, jika fungsi `switchPage()` dipanggil, maka akan masuk ke `case` kedua yang akan membuat objek `AuthController` dan memanggil fungsi untuk menjalankan fungsi untuk melakukan _signup_.
+
+Halaman yang memerlukan `skeleton` dihandle dengan cara membuat variabel `page_content` dan `page_title`, lalu me`requre_once` halaman `skeleton`. Kedua variabel tersebut nantinya akan digunakan oleh halaman `skeleton` untuk menampilkan halaman yang sesuai.
+
+Jika _user_ mengunjungi halaman yang tidak valid, maka akan masuk ke `case` `default` yang akan meng`echo` error 404.
 
 ```php
 <?php
@@ -239,8 +253,45 @@ class FrontController {
                 $controller = new AuthController();
                 $controller->logout();
                 break;
+            case "budget-book":
+                $page_content = VIEWS_PATH . "budget-book/budget-book.php";
+                $page_title = "Budget Book";
+                require_once SKELETON_PATH . "skeleton.php";
+                break;
+            case "budget-category":
+                $page_content = VIEWS_PATH . "budget-category/budget-category.php";
+                $page_title = "Budget Category";
+                require_once SKELETON_PATH . "skeleton.php";
+                break;
             case "budget-account":
-                include_once VIEWS_PATH . "budget-account/budget-account.php";
+                $page_content = VIEWS_PATH . "budget-account/budget-account.php";
+                $page_title = "Budget Account";
+                require_once SKELETON_PATH . "skeleton.php";
+                break;
+            case "record-expense":
+                $page_content = VIEWS_PATH . "record-expense/record-expense.php";
+                $page_title = "Record Expense";
+                require_once SKELETON_PATH . "skeleton.php";
+                break;
+            case "general-journal":
+                $page_content = VIEWS_PATH . "general-journal/general-journal.php";
+                $page_title = "General Journal";
+                require_once SKELETON_PATH . "skeleton.php";
+                break;
+            case "general-ledger":
+                $page_content = VIEWS_PATH . "general-ledger/general-ledger.php";
+                $page_title = "General Ledger";
+                require_once SKELETON_PATH . "skeleton.php";
+                break;
+            case "budget-realization":
+                $page_content = VIEWS_PATH . "budget-realization/budget-realization.php";
+                $page_title = "Budget Realization";
+                require_once SKELETON_PATH . "skeleton.php";
+                break;
+            case "close-book":
+                $page_content = VIEWS_PATH . "close-book/close-book.php";
+                $page_title = "Close Book";
+                require_once SKELETON_PATH . "skeleton.php";
                 break;
             default:
                 echo "<h1>404</h1>";
